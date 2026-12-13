@@ -117,6 +117,16 @@ class GuestTokenTests(unittest.TestCase):
         self.assertIs(result["is_verified"], False)
         self.assertEqual(self.logger.lines, [], "an empty token is normal, not a misconfiguration")
 
+    def test_a_request_without_a_token_answers_like_an_empty_one(self):
+        """A bare GET of the endpoint carries no `token` argument at all."""
+        result = self.config.settings()
+
+        self.assertTrue(result["enable_chat"])
+        self.assertEqual(result["user"], "Guest")
+        self.assertIs(result["is_verified"], False)
+        self.assertNotIn("room", result)
+        self.assertEqual(self.logger.lines, [])
+
     def test_no_verifier_installed_leaves_one_breadcrumb_per_process(self):
         self.config.settings("a-stale-guest-token")
         self.config.settings("another-stale-token")

@@ -19,7 +19,7 @@ _NO_TOKEN_VALIDATOR_LOGGED = False
 
 
 @frappe.whitelist(allow_guest=True)
-def settings(token):
+def settings(token=None):
     """Fetch and return the settings for a chat session
 
     Args:
