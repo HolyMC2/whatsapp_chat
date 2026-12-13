@@ -184,6 +184,24 @@ class NativeWorkspaceTests(unittest.TestCase):
         self.frappe.db.get_all.return_value = [{"name": "fictional-contact"}]
         self.assertEqual(self.contacts.get("staff@example.invalid"), [{"name": "fictional-contact"}])
 
+    def test_absent_crm_checks_the_record_permission_of_each_legacy_branch(self):
+        self.frappe.get_installed_apps.return_value = ["frappe"]
+        branches = (
+            (lambda: self.message.get_all("room", "526690000000"), ("WhatsApp Message", "read")),
+            (lambda: self.message.mark_as_read("room"), ("WhatsApp Contact", "write")),
+            (lambda: self.contacts.get("someone-else@example.invalid"), ("WhatsApp Contact", "read")),
+        )
+        self.frappe.has_permission.side_effect = self.frappe.PermissionError("no role for this record")
+        for branch, required in branches:
+            with self.subTest(required=required):
+                self.frappe.has_permission.reset_mock()
+                with self.assertRaisesRegex(self.frappe.PermissionError, "^no role for this record$"):
+                    branch()
+                self.frappe.has_permission.assert_called_once_with(*required, throw=True)
+        for fn in (self.frappe.db.sql, self.frappe.db.get_all, self.frappe.db.set_value,
+                   self.frappe.get_all, self.frappe.get_doc):
+            fn.assert_not_called()
+
     def test_absent_crm_preserves_explicit_reference_and_legacy_status_hook(self):
         self.frappe.get_installed_apps.return_value = ["frappe"]
         doc = Mock(reference_doctype="CRM Deal", reference_name="fictional")

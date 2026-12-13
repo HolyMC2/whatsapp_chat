@@ -14,6 +14,7 @@ def get_all(room: str, user_no: str):
 
     """
     require_legacy_customer_access()
+    frappe.has_permission("WhatsApp Message", "read", throw=True)
     return frappe.db.sql("""
         SELECT name, creation, type, status,
         case
@@ -40,6 +41,7 @@ def get_all(room: str, user_no: str):
 def mark_as_read(room):
     """Mark messages as read in local DB and optionally send read receipts to WhatsApp."""
     require_legacy_customer_access()
+    frappe.has_permission("WhatsApp Contact", "write", throw=True)
     try:
         # Update local contact status
         frappe.db.set_value("WhatsApp Contact", room, "is_read", 1, update_modified=False)

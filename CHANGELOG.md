@@ -2,6 +2,30 @@
 
 Newest entry first. An entry says what changed and why, the lane, and any migration or rollback step.
 
+## 2026-12-13 — the legacy chat reads check the record permission (lane `audit-whatsapp-chat`)
+
+**Why.** On a site without crm (the legacy widget's mode) three whitelisted methods read or wrote
+with no permission check, so any signed-in user, a website user included, could call them
+directly: `message.get_all` returned every WhatsApp message of any phone number,
+`contacts.get` returned every WhatsApp Contact, and `message.mark_as_read` set the read flag and
+sent read receipts to the customer. Sending and creating a contact already went through
+`doc.save()`, which checks the role. Found by reading the code; no site in the estate runs this
+mode today (every bundle that ships the app also ships crm, where these methods refuse first).
+
+**Change.** `get_all` needs read on WhatsApp Message, `contacts.get` read on WhatsApp Contact and
+`mark_as_read` write on WhatsApp Contact, checked after the native-workspace gate and before any
+query. A user who reads the legacy widget without those permissions now gets a permission error;
+grant the role read in Role Permission Manager, the same place that already decides who sends.
+
+**Review.** Left as they were, each for its own lane: `mark_as_read` still swallows every error of
+its body; `contacts.get` still takes the assignee e-mail from the caller.
+
+**Tests.** `test_native_workspace.test_absent_crm_checks_the_record_permission_of_each_legacy_branch`,
+seen failing on all three branches without the checks (the query ran).
+`uvx --python 3.14 pytest -q whatsapp_chat/tests`.
+
+**Migration and rollback.** None; revert the commit.
+
 ## 2026-12-13 — the guest chat settings call answers without a token (lane `audit-whatsapp-chat`)
 
 **Why.** `whatsapp_chat.api.config.settings` is open to guests and required a `token` argument. A
