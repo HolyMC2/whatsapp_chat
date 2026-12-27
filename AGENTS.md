@@ -1,104 +1,36 @@
-# whatsapp_chat-fork — Desk WhatsApp Chat UI (HolyMC2 fork)
+# whatsapp_chat
 
-> ⚠ **Multi-agent stomping safeguard**: before any edit/restart, read [muelle/AGENTS.md → Coordination](../muelle/AGENTS.md#coordination--multi-agent-freshness-read-before-any-write). Use `bash ../muelle/scripts/muelle-restart.sh <svc> --reason "..."` not raw `docker compose restart`. Memory entries: `feedback_agent_freshness_protocol`, `feedback_restart_coordination`.
+Muelle's fork of `shridarpatil/whatsapp_chat` (branch `doco-customizations`): a WhatsApp chat bubble for Desk. `README.md` is upstream's.
 
-Fork of `shridarpatil/whatsapp_chat`, branch `doco-customizations`. The upstream UI ships a Desk floating chat bubble that mostly worked on Frappe v13-v14 but had several v16 incompatibilities + missing features for Marco's workflow. This fork patches all of them.
+**It is being retired.** Where crm has native Conversations, this widget is off and customers are answered there. Do not add features here; fix
+only what a site without crm needs. Lanes, landing and production rules: `~/muelle-host/AGENTS.md`. This repository is public: no hostnames, phone
+numbers or customer data.
 
-Companion to [`crm/`](../crm/AGENTS.md) (which carries the per-Deal WhatsApp tab) and the upstream [`frappe_whatsapp`](https://github.com/shridarpatil/frappe_whatsapp) connector (provides the Meta API client + WhatsApp Message doctype). See [`muelle-host/AGENTS.md`](../AGENTS.md) for the broader stack map.
+## Commands
 
-## What this fork patches (vs upstream)
-
-| Area | File | What changed |
-|---|---|---|
-| Desk chat bubble visibility | `whatsapp_chat/public/js/components/chat_bubble.js:14` | Removed `d-none` gate that hid the bubble in Desk in v16 (navbar fallback selector didn't match v16 DOM) |
-| New `WhatsApp Contact` defaults | `whatsapp_chat/api/message.py:last_message` | Auto-assigns `email` to first System Manager so realtime events have a recipient; resolves real `contact_name` via `crm.integrations.api.get_contact_by_phone_number` |
-| Phone normalization | `whatsapp_chat/api/message.py:_normalize_mx_phone` | Coerces `+526691530561`, `6691530561`, `5216691530561` all to canonical `526691530561` so chat history groups under one identity |
-| Auto-heal existing contact name | `whatsapp_chat/api/message.py:last_message` | When existing contact's `contact_name` still phone-shaped, re-resolves on every message tick — fixes contacts created before a matching Frappe Contact existed |
-| Last-10-digit Contact lookup fallback | `whatsapp_chat/api/message.py:_resolve_contact_name` | CRM's `get_contact_by_phone_number` is too strict (rejects MX 521 legacy prefix). Direct Contact + Contact Phone fallback survives all permutations |
-| Frappe Contact → WhatsApp Contact name sync | `whatsapp_chat/api/contact_sync.py` + hooks | New `Contact.on_update` hook: when operator fills in a real name on Frappe Contact, every matching WhatsApp Contact updates display name |
-| WhatsApp Message → Deal/Lead auto-link | `whatsapp_chat/api/message.py:auto_link_reference` + hooks `WhatsApp Message.before_insert` | Stamps `reference_doctype` + `reference_name` to latest-modified matching CRM Deal/Lead so the Deal's WhatsApp tab scopes correctly |
-| Deal contact list API | `whatsapp_chat/api/deal_contacts.py` | New whitelisted `get_deal_whatsapp_contacts` returns one entry per Contact on a Deal — drives the multi-Contact tab strip in fcrm |
-| Bubble status indicators | `whatsapp_chat/public/js/components/chat_space.js:make_message` | WhatsApp-style ticks next to message time: ✓ sent / ✓✓ delivered (grey) / ✓✓ read (blue) / ⚠ failed (red) |
-| Bubble header phone | `whatsapp_chat/public/js/components/chat_space.js:setup_header` | Show formatted phone under contact name. Uses `.chat-profile-phone` class (NOT `.chat-profile-status` — that's toggled by the typing-listener which would hide the phone) |
-| Chat list row phone | `whatsapp_chat/public/js/components/chat_room.js:setup` | Small monospace phone between name and last-message preview |
-| Optimistic send re-fetch | `whatsapp_chat/public/js/components/chat_space.js:handle_send_message` | After every send, schedule 4s `refresh_messages()` so the status indicator (✓✓ or ⚠ failed) appears without close+reopen |
-| `get_all` returns status | `whatsapp_chat/api/message.py:get_all` | Now selects `name`, `type`, `status` so the bubble can render delivery indicators |
-
-All patches gated by being-on-this-fork; safe to re-pull upstream and reapply if needed.
-
-## Repo layout
-
-```
-whatsapp_chat-fork/
-  whatsapp_chat/
-    hooks.py                              ← doc_events: WhatsApp Message.before_insert + after_insert, Contact.on_update
-    api/
-      message.py                          ← last_message, get_all, _normalize_mx_phone, _resolve_contact_name, auto_link_reference, _looks_like_phone, _default_assignee_email
-      contact_sync.py                     ← Contact.on_update → WhatsApp Contact name sync
-      deal_contacts.py                    ← get_deal_whatsapp_contacts (whitelisted, used by fcrm tab strip)
-      config.py                           ← settings endpoint (chat_status, enable_chat — both hard-coded True)
-    public/
-      js/components/
-        chat_space.js                     ← chat room UI (messages, header, send)
-        chat_room.js                      ← chat list row (name + phone + last_message preview)
-        chat_bubble.js                    ← floating bubble entry
-        chat_list.js                      ← chat list pane
-      sounds/                             ← notification audio
-    whatsapp_chat/doctype/
-      whatsapp_contact/                   ← persisted chat list entry
+```sh
+uvx --python 3.14 pytest -q whatsapp_chat/tests
+node whatsapp_chat/tests/test_native_workspace_bundle.js
+uvx ruff@0.14.14 check --isolated --select E9,F63,F7,F82,F821 whatsapp_chat   # `land` runs this and compileall
 ```
 
-## Key conventions
+## Rules
 
-- **Phone identity = digits-only** (`526691530561`). Different from Twilio voice which uses `+E.164` (`+526691530561`). Don't unify — separate protocols, separate stores. CRM Deal `mobile_no` is the bridge with no enforced format.
-- **`WhatsApp Contact.email`** routes realtime events via `frappe.publish_realtime(..., user=email)`. Without it set, events are silently dropped.
-- **`.chat-profile-status` class** is toggled by an inherited typing listener (Meta doesn't actually expose typing events; the toggle is dead code that runs on stale `is_typing` socket pushes). Don't put persistent content in this class — use `.chat-profile-phone` (new) instead.
-- **Optimistic message bubbles** carry no status indicator initially. Server-side status (delivered/failed) propagates either via the 4s re-fetch or by close+reopen of the bubble.
+- **`api/native_workspace.py` decides** and answers `legacy`, `native` or `unavailable`. With native Conversations, the customer APIs refuse («Use native
+  Conversations.»), the message hooks do nothing and `enable_chat` is false. A partial or broken crm is `unavailable`: it **never** opens the old APIs
+  again.
+- Put that guard before any query or effect, and outside a broad `except` that would swallow the refusal.
+- **Without crm, check permission before reading or writing:** `get_all` needs read on WhatsApp Message; `contacts.get` read and `mark_as_read` write on
+  WhatsApp Contact.
+- **`config.settings` is open to guests** and its `token` is optional. Return nothing a guest should not see.
+- **A phone is digits only** and Mexican numbers take one form (`_normalize_mx_phone`); names match on the last 10 digits. Voice uses `+E.164`: do
+  not unify the two.
+- `WhatsApp Contact.email` is who receives the realtime events; without it they are dropped.
+- WhatsApp Settings is a Single: ask `meta.has_field`, not `has_column`.
+- Do not rename the DOM classes (`chat-profile-*`, `message-time`, `msg-status-tag`): upstream's code targets them. The typing listener hides
+  `.chat-profile-status`, so lasting text goes in `.chat-profile-phone`.
+- Keep patches small enough to send upstream.
 
-## Companion repos
+Commits: `feat:`, `fix:`, `chore:`, `docs:`. Each lane adds its entry at the top of `CHANGELOG.md`.
 
-- [`crm/`](../crm/AGENTS.md) — fcrm's WhatsApp tab consumes `whatsapp_chat.api.deal_contacts.get_deal_whatsapp_contacts`. Auto-link hook here, multi-Contact tabs there.
-- [`doco_meta_catalog/`](../doco_meta_catalog/AGENTS.md) — sibling: ERPNext Item → Meta Commerce Catalog. Will also exchange WhatsApp product messages via this connector once the catalog ships.
-- Upstream: `shridarpatil/frappe_whatsapp` (Meta connector + `WhatsApp Message` doctype) — NOT forked, kept upstream
-- Upstream: `shridarpatil/whatsapp_chat` — what this fork came from
-
-## Memory (read-only)
-
-- `~/.claude/projects/-home-holymc2/memory/project_doco_whatsapp.md` — WhatsApp stack
-- `~/.claude/projects/-home-holymc2/memory/project_chatwoot_dockervm.md` — Chatwoot pairing plan
-
-## Deploy
-
-```bash
-# Lab
-cd ~/muelle-host/muelle
-bash scripts/dev-refresh.sh whatsapp_chat --restart-py
-
-# Production (explicitly authorized only)
-ssh contavm 'cd ~/muelle && scripts/prod-refresh.sh whatsapp_chat --restart-py --yes'
-```
-
-The application is supplied by the current cell-apps overlay. Verify the live backend mount and production checkout before deployment; do not reuse historical container-copy procedures.
-
-## Conventions specific to this fork
-
-- Commit with conventional prefix: `feat:`, `fix:`, `chore:`. No scope prefix needed (single-app repo).
-- Keep upstream-friendly: patches should be reviewable for upstreaming if Marco ever wants to PR back to shridarpatil.
-- DOM class names (`chat-profile-*`, `message-time`, `msg-status-tag`) MUST stay stable — upstream code path (typing listener etc.) targets some of them.
-
-## Recent commits (this session)
-
-| Commit | What |
-|---|---|
-| `9fc3c08` | Show chat bubble in Desk (v16 navbar selector dead) + auto-assign + name resolve + MX phone normalize |
-| `398a884` | Heal contact name from Frappe Contact + Contact.on_update sync |
-| `5f38cfb` | Last-10-digit Contact lookup fallback |
-| `d8ff06f` | Link WhatsApp Message to latest Deal/Lead + deal_contacts API |
-| `0ae00d1` | Phone shown under header |
-| `94be7c6` | Per-message status indicators (✓ / ✓✓ / ⚠) + phone class collision fix |
-| `5b75116` | Phone in chat-list rows |
-| `a30a6a9` | 4-second re-fetch after send so status appears |
-
----
-
-*Living doc. Cross-link aggressively when you patch behavior.*
+Keep this file under 3 KB: a rule in one or two sentences.
